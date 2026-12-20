@@ -3,7 +3,7 @@ from pprint import pprint
 import pdfplumber
 import re
 
-PDF_PATH = Path("APSC-111-Syllabus-Fall-2026 v5.pdf")
+url = Path("APSC-111-Syllabus-Fall-2026 v5.pdf")
 
 TABLE_SETTINGS = {
     "vertical_strategy": "text",
@@ -28,7 +28,6 @@ NOISE_STARTS = (
     "during ",
 )
 
-grades = {}
 def table_contains_char(table, target: str = "%") -> bool:
     for row in table:
         if not row or len(row) == 0:
@@ -47,7 +46,7 @@ def create_candidates(tables) -> list:
             candidates.append(table)
     return candidates
 
-def create_course(course, assignments):
+def create_course(course, assignments, grades):
     grades[course] = {
         "course_info": {
         "course_units": None,
@@ -74,47 +73,48 @@ def normalize_assignment_name(raw_name) -> str | None:
         return None
 
     return name
+def syllabus_opener(url):
+    grades = {}
+    with pdfplumber.open(url) as pdf:
+        page = pdf.pages[0].extract_text() or ""
+        course = next((line.strip() for line in page.splitlines() if line.strip()), "Unknown Course")
 
-with pdfplumber.open(PDF_PATH) as pdf:
-    page = pdf.pages[0].extract_text() or ""
-    course = next((line.strip() for line in page.splitlines() if line.strip()), "Unknown Course")
-
-    for page in pdf.pages:
-        
-        tables = page.extract_tables(TABLE_SETTINGS) or page.extract_tables()
-        candidates = create_candidates(tables)
-        assignments = {}
-        for table in candidates:
-            for row in table:
-                if not row or len(row) == 0:
-                    continue
-                for idx, cell in enumerate(row):
-                    if cell is None:
+        for page in pdf.pages:
+            
+            tables = page.extract_tables(TABLE_SETTINGS) or page.extract_tables()
+            candidates = create_candidates(tables)
+            assignments = {}
+            for table in candidates:
+                for row in table:
+                    if not row or len(row) == 0:
                         continue
-                    match = re.search(r"(\d+(?:\.\d+)?)\s*%", cell)
-                    if match:
-                        weight = float(match.group(1)) / 100
-                        columns = [(cell or "").splitlines() for cell in row[:idx]]
-
-                        full_label = " ".join(
-                            "".join(col[i].strip() for col in columns if i < len(col) and col[i].strip())
-                            for i in range(max(map(len, columns)))
-                        )
-                        
-
-                        name = normalize_assignment_name(full_label)
-                        if not name:
+                    for idx, cell in enumerate(row):
+                        if cell is None:
                             continue
-                        assignments[name] = {
-                            "weight" : weight,
-                            "grade" : None,
-                        }
-                        break
-        if course not in grades:
-            create_course(course, assignments)
-        else:
-            grades[course]["assignments"].update(assignments)
-pprint(grades)
+                        match = re.search(r"(\d+(?:\.\d+)?)\s*%", cell)
+                        if match:
+                            weight = float(match.group(1)) / 100
+                            columns = [(cell or "").splitlines() for cell in row[:idx]]
+
+                            full_label = " ".join(
+                                "".join(col[i].strip() for col in columns if i < len(col) and col[i].strip())
+                                for i in range(max(map(len, columns)))
+                            )
+                            
+
+                            name = normalize_assignment_name(full_label)
+                            if not name:
+                                continue
+                            assignments[name] = {
+                                "weight" : weight,
+                                "grade" : None,
+                            }
+                            break
+            if course not in grades:
+                create_course(course, assignments, grades)
+            else:
+                grades[course]["assignments"].update(assignments)
+    return grades
 
                     
                         
